@@ -122,7 +122,8 @@ def cache_dir(subdir: str | None = None) -> Path:
 
 
 def font_path(name: str, font_dir: str = DEFAULT_FONT_DIR) -> str:
-    return f"{font_dir}/{name}"
+    # Path join keeps an absolute `name` as it is, so configs can use any font.
+    return str(Path(font_dir) / name)
 
 
 def load_fonts(
@@ -228,13 +229,15 @@ def _legend_placement(
     Mirrors draw_legend's layout math: 285px width, 38px title row +
     n*28px entries + 14px pad, with a 14px pad bleed on every side. Top
     placements clear the title cartouche band (y≈142) when one is present.
+    `legend.width` and `legend.scale` size the plaque the same way in both.
     Returns (lx, ly, reserve_box).
     """
-    legend_w = 285
-    legend_h = 38 + n_entries * 28 + 14
-    margin = 15
+    scale = float(legend_cfg.get("scale", 1))
+    legend_w = round(int(legend_cfg.get("width", 285)) * scale)
+    legend_h = round((38 + n_entries * 28 + 14) * scale)
+    margin = round(15 * scale)
     cartouche_bottom = 142
-    top_y = (cartouche_bottom + margin) if cartouche_on else (border + margin + 14)
+    top_y = (cartouche_bottom + margin) if cartouche_on else (border + margin + round(14 * scale))
     pos = str(legend_cfg.get("position", "bottom-left"))
     if pos == "top-left":
         lx, ly = border + margin, top_y
@@ -392,11 +395,14 @@ def render_map(
     # ============================================================
     # STAGE 1 — terrain_dem (SRTM mosaic + crop + downsample)
     # ============================================================
+    keep_proportions = bool(bounds_cfg.get("true_proportions", False))
     s1_key = stage_key(
         "v1",
         bounds=[requested.lat_n, requested.lat_s, requested.lon_w, requested.lon_e],
         aspect=aspect,
         downsample=effective_downsample,
+        # Only in the key when set, so existing maps keep their cached terrain.
+        **({"true_proportions": True} if keep_proportions else {}),
     )
     if cache.hit("terrain_dem", s1_key):
         meta = cache.get_meta("terrain_dem")
@@ -412,6 +418,7 @@ def render_map(
         print("  [miss] terrain_dem      — fetching SRTM tiles...")
         dem, bounds = load_terrain(
             requested, aspect=aspect, downsample_factor=effective_downsample,
+            keep_proportions=keep_proportions,
         )
         h, w = dem.shape
         cache.save_npy(
@@ -910,6 +917,7 @@ def render_map(
                 radius=radius,
                 name_font=name_font,
                 note=s.get("note"),
+                note_gap=int(s.get("note_gap", 4)),
                 note_font=fonts["note"],
                 note_color=parchment_color,
                 preferred_angle=SIDE_TO_ANGLE.get(side, 0),
@@ -1128,6 +1136,7 @@ def render_map(
                 position=scale_cfg.get("position", "bottom-center"),
                 border=border,
                 offset_from_border=int(scale_cfg.get("offset_from_border", 60)),
+                bar_height=int(scale_cfg.get("height", 8)),
                 **scale_color_kwargs,
             )
 
@@ -1160,6 +1169,9 @@ def render_map(
                 title_font=fonts["legend_title"],
                 entry_font=fonts["legend"],
                 italic_entry_font=fonts["legend_italic"],
+                title=str(legend_cfg.get("title", "MAP KEY")),
+                width=int(legend_cfg.get("width", 285)),
+                scale=float(legend_cfg.get("scale", 1)),
                 **legend_color_kwargs,
             )
 

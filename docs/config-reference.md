@@ -64,12 +64,14 @@ bounds:
   lon_w: -77.27 # western extent
   lon_e: -76.33 # eastern extent
   aspect_ratio: "3:4" # optional canvas ratio enforcement
+  true_proportions: true # optional; a mile is the same length in every direction
 ```
 
 | Key                                | Type   | Notes                                                                                                                                    |
 | ---------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | `lat_n`, `lat_s`, `lon_w`, `lon_e` | float  | Geographic rectangle. Signed (negative = S/W).                                                                                           |
 | `aspect_ratio`                     | string | Forces canvas dimensions. `"free"` or absent = derive from the geographic rectangle. Common values: `"1:1"`, `"4:3"`, `"3:4"`, `"16:9"`. |
+| `true_proportions`                 | bool   | Stretches the map north-south so its shape and scale bar are right in every direction. Off by default: degrees are drawn square, which makes a map at 40 degrees latitude about 30% too wide. Applied after `aspect_ratio`, so the canvas comes out taller than that ratio. |
 
 Bounds changes invalidate every render-cache stage; expect a full re-render (~60 s on cold cache).
 
@@ -207,6 +209,7 @@ settlements:
 | `label_offset` | [dx, dy]          | Manual nudge in pixels. Settable via Shift+drag in the editor.                                                    |
 | `rotation`     | int               | Label rotation in degrees CCW.                                                                                    |
 | `note`         | string            | Optional secondary line under the main label.                                                                     |
+| `note_gap`     | int               | Pixels between the name and its note. Default 4; raise it for fonts with deep descenders.                         |
 
 ## `edge_indicators`
 
@@ -440,6 +443,11 @@ legend:
 | `circle`      | Filled circle marker                          |
 | `line`        | Short horizontal line                         |
 | `italic_text` | Italic placeholder text in the legend's color |
+| `marker`      | The settlement glyph named by the entry's `marker` key (`circle`, `diamond`, `circled_x`, `x`, `dot`), so the key matches the map |
+
+`title` (default `MAP KEY`) sets the heading, `width` (default 285) the plaque's
+width in pixels, and `scale` (default 1) enlarges the plaque. `scale` does not
+touch the text: set `fonts.legend` and `fonts.legend_title` to match.
 
 `position` (default `bottom-left`) places the legend plaque in one of the four
 corners. Top placements automatically drop below the title cartouche when one is
@@ -516,6 +524,7 @@ decoration:
     position: bottom-center # bottom-center | bottom-left | bottom-right
     bar_miles: 20 # how many miles the bar represents
     segments: 4 # alternating dark/light segments
+    height: 8 # bar thickness in px
     offset_from_border: 60 # px from inner border line
     dark_color: [80, 65, 45] # optional — dark segments
     light_color: [180, 165, 135] # optional — light segments
