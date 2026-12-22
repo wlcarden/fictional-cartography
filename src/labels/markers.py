@@ -98,7 +98,7 @@ def _draw_rotated_haloed_text(
 
 def draw_marker_dot(
     draw: ImageDraw.ImageDraw,
-    placer: LabelPlacer,
+    placer: LabelPlacer | None,
     x: int,
     y: int,
     color: tuple[int, int, int],
@@ -115,6 +115,8 @@ def draw_marker_dot(
       diamond     — rotated square outline filled with color, darker center
       dot         — small filled dot, smaller than `radius`, used for sub-features
       none        — draws nothing; caller should use `radius=0` for the same effect
+
+    `placer` may be None when there is no label to keep clear (legend samples).
     """
     if radius <= 0 or marker == "none":
         return
@@ -215,7 +217,8 @@ def draw_marker_dot(
         draw_marker_dot(draw, placer, x, y, color, radius, shadow=shadow, marker="circle")
         return
 
-    placer.reserve((x - radius - 4, y - radius - 4, x + radius + 4, y + radius + 4))
+    if placer is not None:
+        placer.reserve((x - radius - 4, y - radius - 4, x + radius + 4, y + radius + 4))
 
 
 def draw_leader(
@@ -274,6 +277,7 @@ def place_settlement(
     label_offset: tuple[int, int] | None = None,
     rotation: float = 0.0,
     canvas: Image.Image | None = None,
+    note_gap: int = 4,
 ) -> None:
     """Render a settlement marker + label; skip if anchor is far outside bounds.
 
@@ -287,6 +291,8 @@ def place_settlement(
     axis-aligned label box's center. Reservation stays axis-aligned, so
     heavily-rotated labels may overlap rotated neighbors slightly. Pass the
     underlying `canvas` Image when rotation != 0.
+
+    `note_gap` is the space in pixels between the name and its note.
     """
     if not (
         margin_left - 30 < canvas_x < margin_right + 30
@@ -300,7 +306,7 @@ def place_settlement(
 
     # Compute the stacked-line bounding box so both placement modes have it.
     bw = max(placer.text_size(t, f)[0] for t, f in lines)
-    bh = sum(placer.text_size(t, f)[1] + 4 for t, f in lines) - 4
+    bh = sum(placer.text_size(t, f)[1] + note_gap for t, f in lines) - note_gap
 
     if label_offset is not None:
         dx, dy = label_offset
@@ -339,7 +345,7 @@ def place_settlement(
                 shadow=shadow, width=3 if f is name_font else 2,
                 anchor="ma",
             )
-        cy += placer.text_size(text, f)[1] + 4
+        cy += placer.text_size(text, f)[1] + note_gap
 
 
 def place_region(

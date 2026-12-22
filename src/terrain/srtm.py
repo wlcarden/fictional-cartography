@@ -174,10 +174,23 @@ def downsample(dem: np.ndarray, factor: int) -> np.ndarray:
     return zoom(dem, 1.0 / factor, order=3)
 
 
+def true_proportions(dem: np.ndarray, bounds: MapBounds) -> np.ndarray:
+    """Stretch the DEM north-south so a mile is the same length in both directions.
+
+    SRTM samples are square in degrees, but a degree of longitude shrinks with
+    the cosine of latitude, so an unstretched map is too wide east-west (about
+    30% at 40 degrees). Bounds are unchanged; only the row count grows.
+    """
+    mid_lat = (bounds.lat_n + bounds.lat_s) / 2
+    rows = round(dem.shape[0] / np.cos(np.radians(mid_lat)))
+    return zoom(dem, (rows / dem.shape[0], 1), order=1)
+
+
 def load_terrain(
     bounds: MapBounds,
     aspect: tuple[int, int] | None = None,
     downsample_factor: int = 1,
+    keep_proportions: bool = False,
     allow_download: bool = True,
 ) -> tuple[np.ndarray, MapBounds]:
     """Full SRTM pipeline.
@@ -211,5 +224,9 @@ def load_terrain(
     if downsample_factor > 1:
         dem = downsample(dem, downsample_factor)
         print(f"  downsampled by {downsample_factor}x -> {dem.shape}")
+
+    if keep_proportions:
+        dem = true_proportions(dem, eff)
+        print(f"  true proportions -> {dem.shape}")
 
     return dem, eff

@@ -33,9 +33,21 @@ Each entry records: **Hit while** (the context that surfaced it), **Workaround**
 - **Workaround:** Hand-edited `state_boundaries.county_of: New Jersey` + `states: ["Sussex County"]`. The Decoration page's State boundaries section only handles state names and has no `county_of` control; it can't drive a county fetch.
 - **Proposed:** Extend the Decoration boundaries UI with a "county of <state>" mode (or an admin-level toggle) that sets `county_of` and lets you add county names. Bonus: a name field with validation/feedback when the Overpass fetch returns nothing.
 
+### `roads.keep_over_water`
+
+- **Hit while:** A river map where one highway bridge still stands after the flood.
+- **Workaround:** Hand-edit the YAML list of `{lat, lon, radius_miles}` circles. The Routes page keeps the key on save but can't set it.
+- **Proposed:** A click-to-place "bridge" tool on the Routes page.
+
 ---
 
 ## Open — pipeline / config gaps (not configurable at all)
+
+### Inland water above sea level
+
+- **Hit while:** A map with a wide reservoir behind a dam, about 33 m above sea level.
+- **Workaround:** A one-off script that flood-filled the pool's elevation band into the water mask. `terrain` only knows one sea level, so rivers and lakes above it render as dry valley floor.
+- **Proposed:** A `terrain.inland_water` list of `{lat, lon, elev_min, elev_max}` seeds that flood-fill into the water mask before stage 1 styling.
 
 ### Boundary line width
 
@@ -93,6 +105,11 @@ Each entry records: **Hit while** (the context that surfaced it), **Workaround**
 
 _Kept briefly for continuity; prune when stale._
 
+- **Maps were too wide east-west** (this session) — degrees were drawn square, so shapes and north-south distances were off (about 30% at 40° latitude) and the scale bar only held east-west. Added `bounds.true_proportions`; off by default so existing maps are unchanged.
+- **Legend couldn't show settlement glyphs, be renamed or be enlarged** (this session) — added the `marker` entry type and `legend.{title, width, scale}`. Also added `decoration.scale_bar.height` and `settlements[].note_gap`; scale-bar labels now clear the bar at any font size.
+- **Absolute font paths in `fonts.<role>.file` didn't work** (this session) — the docs promised them, but the font directory was always prefixed.
+- **Boundary outlines drew over the paper border** (this session) — a state or county larger than the map had its outline drawn out across the border. `draw_state_boundaries` now keeps only the part inside the map.
+- **Roads drew over water and the paper border** (this session) — with `mask_by_water: false`, off-map road segments were drawn across the border and out to the canvas edge; with it on, only a segment's two end nodes were tested, so a long segment could still cut across a bay. Roads are now clipped to the map area in both modes and masked along their whole length. Added `roads.keep_over_water` for bridges that should stay.
 - **`decoration` block missing from the stage-4 cache key** (this session) — the final-stage cache key listed `legend`, `title`, `credit`, `fonts`… but never the `decoration` block, even though all its furniture (compass / scale_bar / credit / ornaments / cartouche) renders in stage 4. So furniture edits — colour OR position — silently returned a stale cached `final`; they only ever appeared to work when a stage-1–3 change happened to cascade the cache. Fixed by adding `decoration=cfg.get("decoration", {})` to the key. Latent since the decoration block was introduced.
 - **Furniture + legend colours now config-driven** (this session) — added `bg_color`/`text_color`/etc. knobs for the cartouche, legend, compass, scale bar, and credit (wired through `_color_kwargs`; each falls back to the drawing function's default, so existing maps are unchanged). Plus a reusable `--grayscale` export flag (true luminance conversion at save). Enables the B&W print edition `config/sussex-county-bw.yaml`. (UI exposure still pending — see Open/UI gaps.)
 - **Legend placer reservation didn't follow `legend.position`** (this session) — the placer reserved the legend's _default_ bottom-left corner regardless of where the legend was configured. After moving Sussex's legend to top-left, the phantom bottom-left reservation squeezed the southern settlement cluster while the real (top-left) legend went unprotected. Fixed via `_legend_placement`, a single helper shared by the reservation and the draw so they always agree; the default branch keeps the exact legacy box for pixel-identical legacy renders. This was the actual cause of the "tangled cluster," not label-placer weakness.

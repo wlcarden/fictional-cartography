@@ -11,7 +11,7 @@ from typing import Sequence
 
 from PIL import Image, ImageDraw, ImageFont
 
-from src.labels.markers import outline_text
+from src.labels.markers import draw_marker_dot, outline_text
 from src.pipeline import resolve_color
 
 
@@ -34,6 +34,7 @@ def draw_legend(
     line_height: int = 28,
     italic_color: tuple[int, int, int] = (140, 175, 150),
     divider_color: tuple[int, int, int, int] = (170, 150, 115, 200),
+    scale: float = 1.0,
 ) -> tuple[Image.Image, ImageDraw.ImageDraw]:
     """Render a legend plaque with title, divider rule, and entry rows.
 
@@ -43,11 +44,19 @@ def draw_legend(
 
     Frame: outer fill + 2px inner border + 1px inset rule, matching the
     cartouche's "engraved plaque" feel.
+
+    `scale` enlarges the plaque's geometry (width included). Fonts are sized
+    by the caller.
     """
+    def px(v: float) -> int:
+        return round(v * scale)
+
+    width = px(width)
+    line_height = px(line_height)
     n = len(entries)
-    title_row_h = 38
+    title_row_h = px(38)
     body_h = n * line_height
-    pad = 14
+    pad = px(14)
     h = title_row_h + body_h + pad
 
     overlay = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
@@ -78,10 +87,10 @@ def draw_legend(
 
     # Divider rule under the title — centered, with diamond ornaments at
     # both ends. Mirrors the cartouche frame's divider vocabulary.
-    div_y = y + title_row_h - 8
-    div_left = x + 18
-    div_right = x + width - 18
-    diamond_size = 4
+    div_y = y + title_row_h - px(8)
+    div_left = x + px(18)
+    div_right = x + width - px(18)
+    diamond_size = px(4)
     cx_l = div_left + diamond_size + 2
     cx_r = div_right - diamond_size - 2
     draw.polygon(
@@ -102,33 +111,41 @@ def draw_legend(
     )
 
     # Entries
-    ly = y + title_row_h + 4
-    sym_x = x + 4
-    label_x = x + 28
+    ly = y + title_row_h + px(4)
+    sym_x = x + px(4)
+    label_x = x + px(28)
 
     for entry in entries:
         etype = entry.get("type", "circle")
         label = entry.get("label", "")
         color = resolve_color(entry.get("color"), color_map, default=(200, 200, 200))
-        sym_cy = ly + line_height // 2 - 4
+        sym_cy = ly + line_height // 2 - px(4)
         if etype == "circle":
             draw.ellipse(
-                [sym_x, sym_cy, sym_x + 12, sym_cy + 12],
+                [sym_x, sym_cy, sym_x + px(12), sym_cy + px(12)],
                 fill=color, outline=(50, 40, 30), width=1,
             )
             draw.text((label_x, ly), label, fill=text_color, font=entry_font)
         elif etype == "line":
             draw.line(
-                [(sym_x, sym_cy + 6), (sym_x + 12, sym_cy + 6)],
-                fill=color, width=3,
+                [(sym_x, sym_cy + px(6)), (sym_x + px(12), sym_cy + px(6))],
+                fill=color, width=px(3),
+            )
+            draw.text((label_x, ly), label, fill=text_color, font=entry_font)
+        elif etype == "marker":
+            # Center the sample on the label's capitals, whatever the font.
+            _, top, _, bottom = draw.textbbox((label_x, ly), "H", font=entry_font)
+            draw_marker_dot(
+                draw, None, sym_x + px(6), (top + bottom) // 2, color, px(8),
+                marker=entry.get("marker", "circle"),
             )
             draw.text((label_x, ly), label, fill=text_color, font=entry_font)
         elif etype == "italic_text":
             font = italic_entry_font or entry_font
             draw.text((sym_x, ly), "Region", fill=italic_color, font=font)
-            draw.text((label_x + 38, ly), label, fill=text_color, font=entry_font)
+            draw.text((label_x + px(38), ly), label, fill=text_color, font=entry_font)
         else:
-            draw.text((label_x - 24, ly), label, fill=text_color, font=entry_font)
+            draw.text((label_x - px(24), ly), label, fill=text_color, font=entry_font)
         ly += line_height
 
     return canvas, draw

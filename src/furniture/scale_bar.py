@@ -75,16 +75,18 @@ def draw_scale_bar(
             fill=fill, outline=border_color,
         )
 
-    draw.text((bar_x, bar_y - 16), "0", fill=label_color, font=font)
+    # Labels clear the bar whatever the font size; 16 px suits the default font.
+    label_y = bar_y - max(16, sum(font.getmetrics()) - 1)
+    draw.text((bar_x, label_y), "0", fill=label_color, font=font)
     end_label = f"{bar_miles} miles"
     eb = draw.textbbox((0, 0), end_label, font=font)
     draw.text(
-        (bar_x + bar_px - eb[2] + eb[0], bar_y - 16),
+        (bar_x + bar_px - eb[2] + eb[0], label_y),
         end_label, fill=label_color, font=font,
     )
     mid_label = f"{bar_miles // 2}"
     mb = draw.textbbox((0, 0), mid_label, font=font)
     draw.text(
-        (bar_x + bar_px // 2 - mb[2] // 2, bar_y - 16),
+        (bar_x + bar_px // 2 - mb[2] // 2, label_y),
         mid_label, fill=label_color, font=font,
     )
