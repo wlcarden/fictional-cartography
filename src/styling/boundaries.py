@@ -89,7 +89,10 @@ def draw_state_boundaries(
             ld.line(pts, fill=color, width=width)
             drawn += 1
 
-    canvas.alpha_composite(layer)
+    # Boundaries often extend past the map; keep only the part inside it so
+    # outlines never run over the paper border.
+    box = (border, border, border + w, border + h)
+    canvas.alpha_composite(layer.crop(box), dest=box[:2])
     return drawn
 
 

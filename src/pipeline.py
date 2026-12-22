@@ -685,7 +685,7 @@ def render_map(
         # road highlight pass over contamination; settlement label
         # cleanup. v3 was cartouche/buffer/submerged improvements;
         # v2 was flood-fill contamination; v1 was original.
-        "v4", s3_key,
+        "v5", s3_key,
         settlements=cfg.get("settlements", []),
         regions_label=[
             (r.get("name"), r.get("type"), r.get("center"),
