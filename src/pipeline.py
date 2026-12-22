@@ -621,7 +621,7 @@ def render_map(
     roads_cfg = cfg.get("roads")
 
     s3_key = stage_key(
-        "v1", s2_key,
+        "v2", s2_key,
         canvas=canvas_cfg,
         roads=cfg.get("roads"),
     )
@@ -665,6 +665,7 @@ def render_map(
                 draw, routes, styles, bounds, h, w, border,
                 water_mask=wm_for_roads,
                 shadow_color=tuple(roads_cfg.get("shadow_color", (45, 38, 28))),
+                keep_over_water=roads_cfg.get("keep_over_water") or (),
             )
             print(f"    drew {n_drawn} routes")
 
@@ -874,6 +875,7 @@ def render_map(
                         water_mask=wm_for_roads,
                         shadow_color=tuple(roads_cfg.get(
                             "shadow_color", (45, 38, 28))),
+                        keep_over_water=roads_cfg.get("keep_over_water") or (),
                     )
                     if n_h:
                         print(f"    re-stamped {n_h} road highlights "

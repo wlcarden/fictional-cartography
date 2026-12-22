@@ -160,8 +160,11 @@ roads:
 | `networks[]`                                 | list of OSM `network=` tag values | E.g. `US:I` (Interstates), `US:US` (US Highways), `US:NJ` (New Jersey state routes). Each value triggers an Overpass query. |
 | `shadow_color`                               | [r, g, b]                         | Single shared shadow color under all roads.                                                                                 |
 | `mask_by_water`                              | bool                              | When true, roads stop at the post-flood shoreline.                                                                          |
+| `keep_over_water[]`                          | list of {lat, lon, radius_miles}  | Circles where roads are drawn over water even when masked, for bridges that still stand. `radius_miles` defaults to 1.      |
 | `styles.{name}.network`                      | string                            | Which `networks[]` value this style draws.                                                                                  |
 | `styles.{name}.{color, width, shadow_width}` | [r,g,b], int, int                 | Per-style line rendering.                                                                                                   |
+
+Roads are always clipped to the map area; they never draw on the paper border.
 
 Multiple styles can reference the same network (e.g. a "highlighted" style overlaid on a base style).
 

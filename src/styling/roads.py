@@ -9,6 +9,8 @@ from PIL import ImageDraw
 from src.pipeline import MapBounds
 
 
+MILES_PER_DEGREE_LAT = 69.0
+
 # Default OSM `network` value associated with each built-in style key.
 # Override per-style in the YAML by adding `network: "..."` (or `prefix: "..."`
 # for legacy ref-based matching).
@@ -68,6 +70,76 @@ def _classify_route(
     return name, cfg
 
 
+Point = tuple[float, float]
+
+
+def _clip_segment(
+    p1: Point, p2: Point, x0: float, y0: float, x1: float, y1: float
+) -> tuple[Point, Point] | None:
+    """Clip a segment to a rectangle (Liang-Barsky). None if fully outside."""
+    (ax, ay), (bx, by) = p1, p2
+    dx, dy = bx - ax, by - ay
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, ax - x0), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+        if p == 0:
+            if q < 0:
+                return None
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+    if t0 > t1:
+        return None
+    return (ax + t0 * dx, ay + t0 * dy), (ax + t1 * dx, ay + t1 * dy)
+
+
+def _bridge_circles(
+    keep_over_water: Sequence[dict], to_canvas, bounds: MapBounds, terrain_h: int
+) -> list[tuple[float, float, float]]:
+    """Convert `{lat, lon, radius_miles}` entries to (x, y, radius_px)."""
+    px_per_mile = terrain_h / (bounds.lat_span * MILES_PER_DEGREE_LAT)
+    return [
+        (*to_canvas(float(b["lat"]), float(b["lon"])),
+         float(b.get("radius_miles", 1.0)) * px_per_mile)
+        for b in keep_over_water
+    ]
+
+
+def _dry_runs(
+    p1: Point,
+    p2: Point,
+    water_mask: np.ndarray | None,
+    border: int,
+    bridges: Sequence[tuple[float, float, float]],
+) -> list[tuple[Point, Point]]:
+    """Split a canvas-space segment into the stretches that should be drawn.
+
+    OSM nodes can be far apart on straight roads, so testing only the two ends
+    lets a road cut across a bay between them. Sample every pixel instead.
+    """
+    if water_mask is None:
+        return [(p1, p2)]
+    h, w = water_mask.shape
+    n = max(1, int(max(abs(p2[0] - p1[0]), abs(p2[1] - p1[1]))))
+    t = np.linspace(0.0, 1.0, n + 1)
+    xs = p1[0] + t * (p2[0] - p1[0])
+    ys = p1[1] + t * (p2[1] - p1[1])
+    cols = np.clip((xs - border).astype(int), 0, w - 1)
+    rows = np.clip((ys - border).astype(int), 0, h - 1)
+    dry = ~water_mask[rows, cols].astype(bool)
+    for bx, by, r in bridges:
+        dry |= (xs - bx) ** 2 + (ys - by) ** 2 <= r * r
+    if dry.all():
+        return [(p1, p2)]
+    edges = np.flatnonzero(np.diff(np.concatenate(([0], dry.view(np.int8), [0]))))
+    return [
+        ((float(xs[a]), float(ys[a])), (float(xs[b - 1]), float(ys[b - 1])))
+        for a, b in zip(edges[::2], edges[1::2])
+    ]
+
+
 def draw_roads(
     draw: ImageDraw.ImageDraw,
     routes: dict[tuple[str, str], list[list[tuple[float, float]]]],
@@ -78,6 +150,7 @@ def draw_roads(
     border: int,
     water_mask: np.ndarray | None,
     shadow_color: tuple[int, int, int],
+    keep_over_water: Sequence[dict] = (),
 ) -> int:
     """Render named routes in two passes (shadows below, color above).
 
@@ -87,7 +160,10 @@ def draw_roads(
     exact `network` match; if a style only sets `prefix`, it falls back to
     matching the route's ref by prefix.
     `water_mask` is the same h/w as the terrain image (NOT the canvas); when
-    provided, segments straddling water are skipped so roads end at the new coast.
+    provided, the parts of a road over water are skipped so roads end at the new
+    coast. `keep_over_water` lists circles ({lat, lon, radius_miles}) where a road
+    is drawn over water anyway, for bridges that still stand.
+    Roads are always clipped to the map area, never drawn on the paper border.
 
     Returns the number of distinct routes drawn.
     """
@@ -105,49 +181,35 @@ def draw_roads(
     canvas_w = terrain_w + 2 * border
     canvas_h = terrain_h + 2 * border
 
-    def underwater(lat: float, lon: float) -> bool:
-        if water_mask is None:
-            return False
-        h, w = water_mask.shape
-        r = int((bounds.lat_n - lat) / bounds.lat_span * h)
-        c = int((lon - bounds.lon_w) / bounds.lon_span * w)
-        if 0 <= r < h and 0 <= c < w:
-            return bool(water_mask[r, c])
-        return True  # off-map points treated as water (don't draw)
-
-    def to_canvas(lat: float, lon: float) -> tuple[int, int]:
-        x = border + int((lon - bounds.lon_w) / bounds.lon_span * terrain_w)
-        y = border + int((bounds.lat_n - lat) / bounds.lat_span * terrain_h)
+    def to_canvas(lat: float, lon: float) -> tuple[float, float]:
+        x = border + (lon - bounds.lon_w) / bounds.lon_span * terrain_w
+        y = border + (bounds.lat_n - lat) / bounds.lat_span * terrain_h
         return x, y
 
-    margin = 200
+    bridges = _bridge_circles(keep_over_water, to_canvas, bounds, terrain_h)
+
     for shadow_pass in (True, False):
-        for ref, segs, color, width, sw in classified:
+        for _ref, segs, color, width, sw in classified:
+            # Inset by the stroke's half-width so a road meets the map edge
+            # without painting over the border. Both passes use the shadow's
+            # width so the colored line and its outline stop together.
+            stroke = width + sw * 2
+            inset = (stroke + 1) // 2
             for seg in segs:
-                if len(seg) < 2:
-                    continue
-                for i in range(len(seg) - 1):
-                    la1, lo1 = seg[i]
-                    la2, lo2 = seg[i + 1]
-                    if underwater(la1, lo1) or underwater(la2, lo2):
+                for a, b in zip(seg, seg[1:]):
+                    p1, p2 = to_canvas(*a), to_canvas(*b)
+                    clipped = _clip_segment(
+                        p1, p2,
+                        border + inset, border + inset,
+                        canvas_w - border - 1 - inset,
+                        canvas_h - border - 1 - inset,
+                    )
+                    if clipped is None:
                         continue
-                    x1, y1 = to_canvas(la1, lo1)
-                    x2, y2 = to_canvas(la2, lo2)
-                    if (
-                        (x1 < -margin or x1 > canvas_w + margin or
-                         y1 < -margin or y1 > canvas_h + margin)
-                        and (x2 < -margin or x2 > canvas_w + margin or
-                             y2 < -margin or y2 > canvas_h + margin)
-                    ):
-                        continue
-                    if shadow_pass:
+                    for run in _dry_runs(*clipped, water_mask, border, bridges):
                         draw.line(
-                            [(x1, y1), (x2, y2)],
-                            fill=shadow_color,
-                            width=width + sw * 2,
-                        )
-                    else:
-                        draw.line(
-                            [(x1, y1), (x2, y2)], fill=color, width=width
+                            [(round(x), round(y)) for x, y in run],
+                            fill=shadow_color if shadow_pass else color,
+                            width=stroke if shadow_pass else width,
                         )
     return len(classified)
